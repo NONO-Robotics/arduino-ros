@@ -1,4 +1,5 @@
 #include "GPSPublisher.h"
+#include "MicroRosTimeUtils.h"
 
 
 // Static buffer for the frame_id. This is key.
@@ -57,8 +58,5 @@ void GPSPublisher::publish(GPSData* data)
 
 void GPSPublisher::prepareMsg()
 {
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    msg.header.stamp.sec = ts.tv_sec;
-    msg.header.stamp.nanosec = ts.tv_nsec;
+    MicroRosTimeUtils::setCurrentStamp(&msg.header);
 }
