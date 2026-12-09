@@ -303,6 +303,22 @@ commands/regression-test
 
 The regression command prints coverage and creates `coverage/index.html`. Native tests do not validate transport connectivity, ROS graph interoperability, electrical IO, or sensor/motor integration; validate these on the intended hardware before deployment.
 
+The `micro_ros_platformio` dependency is pinned to a Git commit. Firmware
+projects that use `platformio_scripts/normalize_micro_ros_flags.py` reject the
+observed stale ESP32 micro-ROS cache built without the current SDK headers.
+After changing ESP32 framework or toolchain versions, clean and rebuild the
+micro-ROS library in each firmware project:
+
+```sh
+pio run -t clean_microros
+pio run
+```
+
+A full rebuild may need network access. The cache check detects the known
+header mismatch; it cannot prove that every combination of SDK and toolchain
+is ABI-compatible. `file://` dependencies still follow their local checkouts.
+Verify timestamps and clock drift on the hardware after flashing firmware.
+
 \anchor troubleshooting
 ## Troubleshooting
 
