@@ -303,21 +303,63 @@ commands/regression-test
 
 The regression command prints coverage and creates `coverage/index.html`. Native tests do not validate transport connectivity, ROS graph interoperability, electrical IO, or sensor/motor integration; validate these on the intended hardware before deployment.
 
+### ESP32 micro-ROS build cache and timestamps
+
+PlatformIO caches the compiled micro-ROS static library separately from the
+firmware. Updating the ESP32 platform, Arduino framework, or compiler does not
+necessarily rebuild that library. If the cached library and the firmware use
+different definitions of `struct timespec`, they can disagree about where the
+seconds and nanoseconds returned by `clock_gettime` are stored.
+
+This occurred in the Outdoor wheel encoder firmware: `/robot_w` arrived at
+approximately 20 Hz, but its timestamp repeated for a full second. The locally
+compiled micro-ROS client expected a 32-bit seconds field; the linked ESP32
+clock implementation wrote a 64-bit field. As a result, the client read the
+wrong part of the clock structure as nanoseconds. The wheel odometry node uses
+those timestamps, so this can produce incorrect velocities and movement in
+jumps. A clean, isolated rebuild produced a client with the expected clock
+layout. It still needs verification on the flashed device.
+
 The `micro_ros_platformio` dependency is pinned to a Git commit. Firmware
-projects that use `platformio_scripts/normalize_micro_ros_flags.py` reject the
-observed stale ESP32 micro-ROS cache built without the current SDK headers.
-After changing ESP32 framework or toolchain versions, clean and rebuild the
-micro-ROS library in each firmware project:
+projects that include `platformio_scripts/normalize_micro_ros_flags.py` as a
+PlatformIO pre-script also check the ESP32 micro-ROS cache before dependency
+processing. If an existing archive cannot be verified, or its CMake cache lacks
+the current ESP32 SDK headers, the build stops with instructions to rebuild.
+This applies to every project using that shared pre-script, including Indoor
+projects. It does not change firmware already installed on a device.
+
+After changing the ESP32 platform, framework, or toolchain, run these commands
+from **each affected firmware project** before compiling or uploading:
 
 ```sh
 pio run -t clean_microros
 pio run
 ```
 
-A full rebuild may need network access. The cache check detects the known
-header mismatch; it cannot prove that every combination of SDK and toolchain
-is ABI-compatible. `file://` dependencies still follow their local checkouts.
-Verify timestamps and clock drift on the hardware after flashing firmware.
+The `clean_microros` target removes the micro-ROS build and library cache; a
+full rebuild may need network access. Do not substitute `clean_libmicroros`:
+removing only the archive can leave old CMake configuration behind. The check
+detects the observed header mismatch; it cannot prove compatibility across all
+SDK and toolchain combinations. PlatformIO `file://` dependencies, including
+local `arduino-ros` and `arduino-commons` checkouts, still follow the revisions
+present on disk. The pin does not freeze every transitive source dependency.
+
+After review and flashing, validate each affected device against the mini PC's
+clock. For the Outdoor wheel controller, inspect several `/robot_w` messages
+and confirm their header timestamps advance at approximately the publication
+interval rather than repeating for a second:
+
+```sh
+ros2 topic hz /robot_w
+ros2 topic echo /robot_w --field header --qos-reliability best_effort
+```
+
+Observe the offset between message timestamps and the host clock over time,
+including after a reconnect or device restart. A short sample showing advancing
+timestamps does not rule out gradual clock drift. Repeat the same checks on
+`/imu/data` for the IMU; its ESP32 has an independent clock. Use each firmware
+project's documented upload and service procedures, and physically validate
+navigation after any change.
 
 \anchor troubleshooting
 ## Troubleshooting
